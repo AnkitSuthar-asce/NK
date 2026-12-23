@@ -1,0 +1,6 @@
+{
+  "name": "NK Wood Work",
+  "description": "Free offline woodwork billing app with handwritten note OCR, Excel-style editable sheet, auto Sft/Rft/Nos calculations, rate grouping, and round-trip PDF/Excel export and import.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
