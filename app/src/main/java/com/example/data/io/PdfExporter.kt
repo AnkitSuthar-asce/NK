@@ -1,32 +1,30 @@
 package com.example.data.io
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.util.Base64
-import com.example.R
 import com.example.domain.Bill
 import com.example.domain.BillJsonCodec
 import com.example.domain.ComputedBill
 import com.example.domain.ComputedRow
+import com.example.domain.MeasureUnit
 import com.example.domain.SizeCalculator
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 
 /**
- * Generates an A4 invoice PDF matching NK Wood Work layout:
- * - Centered NK Wood Work logo + title
- * - Client Name, Date, Location
- * - Dark header row repeated on every page
- * - Merged bold centered room heading rows (never split or orphaned across pages)
- * - Grouped multi-size rows (S.No and Description shown once)
- * - Total row at the end
+ * Generates an A4 invoice PDF matching the clean NK Wood Work reference layout:
+ * - Centered bold "NK WOOD WORK" title
+ * - Left-aligned Client Name, Date, Location (bold label, regular value)
+ * - 7-column dark charcoal table header (#333333) repeated on every page:
+ *   S.No | Description | Size | Qty | Sft/Rft | Rate | Amount
+ * - Merged bold centered room headings on pure white background (never split/orphaned)
+ * - Sizes normalized to feet'inch" x feet'inch" when valid 2D measurements
+ * - Crisp thin black gridlines (#000000), white TOTAL row with bold TOTAL + amount
  * - Embedded lossless JSON comment for exact round-trip re-import
  */
 object PdfExporter {
@@ -36,30 +34,28 @@ object PdfExporter {
     // A4 points (72 dpi): 595 x 842
     private const val PAGE_WIDTH = 595
     private const val PAGE_HEIGHT = 842
-    private const val MARGIN_X = 36f
-    private const val MARGIN_TOP = 38f
-    private const val MARGIN_BOTTOM = 44f
-    private const val TABLE_WIDTH = PAGE_WIDTH - (MARGIN_X * 2) // 523f
+    private const val MARGIN_X = 48f
+    private const val MARGIN_TOP = 42f
+    private const val MARGIN_BOTTOM = 42f
+    private const val TABLE_WIDTH = PAGE_WIDTH - (MARGIN_X * 2) // 499f
 
-    // Column proportions summing to 1.0f
+    // 7 column proportions summing to 1.000f
     private val COL_WEIGHTS = floatArrayOf(
-        0.068f, // S.No
-        0.312f, // Description
+        0.066f, // S.No
+        0.314f, // Description
         0.155f, // Size
         0.075f, // Qty
-        0.105f, // Area
-        0.065f, // Unit
-        0.100f, // Rate
-        0.120f  // Amount
+        0.130f, // Sft/Rft
+        0.115f, // Rate
+        0.145f  // Amount
     )
-    private val COL_HEADERS = arrayOf("S.No", "Description", "Size", "Qty", "Area", "Unit", "Rate", "Amount")
+    private val COL_HEADERS = arrayOf("S.No", "Description", "Size", "Qty", "Sft/Rft", "Rate", "Amount")
 
-    fun exportToBytes(context: Context, bill: Bill): ByteArray {
+    fun exportToBytes(context: Context, bill: Bill): ByteArray = exportToBytes(bill)
+
+    fun exportToBytes(bill: Bill): ByteArray {
         val computed = SizeCalculator.computeBill(bill)
         val doc = PdfDocument()
-        val logoBitmap = runCatching {
-            BitmapFactory.decodeResource(context.resources, R.drawable.nk_launcher_fg_1798019934950)
-        }.getOrNull()
 
         val colWidths = FloatArray(COL_WEIGHTS.size) { TABLE_WIDTH * COL_WEIGHTS[it] }
         val colX = FloatArray(COL_WEIGHTS.size + 1)
@@ -74,11 +70,10 @@ object PdfExporter {
         var pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
         var page = doc.startPage(pageInfo)
         var canvas = page.canvas
-        var y = drawDocumentHeader(canvas, computed.bill, logoBitmap, paints)
+        var y = drawDocumentHeader(canvas, computed.bill, paints)
         y = drawTableHeader(canvas, y, colX, paints)
 
         fun startNewPage() {
-            drawFooter(canvas, pageNumber, paints)
             doc.finishPage(page)
             pageNumber += 1
             pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
@@ -87,13 +82,12 @@ object PdfExporter {
             y = drawTableHeader(canvas, MARGIN_TOP, colX, paints)
         }
 
-        val rowIndexList = rows.indices.toList()
         var i = 0
-        while (i < rowIndexList.size) {
+        while (i < rows.size) {
             val cr = rows[i]
             val rowHeight = measureRowHeight(cr, colWidths, paints)
 
-            // Keep heading row together with its following item row (no orphaned or split headings!)
+            // Keep room heading together with its first item row (no orphaned or split headings)
             val neededHeight = if (cr.row.isHeading && i + 1 < rows.size && !rows[i + 1].row.isHeading) {
                 rowHeight + measureRowHeight(rows[i + 1], colWidths, paints)
             } else {
@@ -113,29 +107,24 @@ object PdfExporter {
         }
 
         // Draw TOTAL row (move to next page if needed)
-        val totalRowHeight = 24f
+        val totalRowHeight = 20f
         if (y + totalRowHeight > maxContentY) {
             startNewPage()
         }
         drawTotalRow(canvas, y, totalRowHeight, computed, colX, paints)
 
-        // Draw page footer on last page
-        drawFooter(canvas, pageNumber, paints)
         doc.finishPage(page)
 
-        // Note: PdfDocument finalizes pages on finishPage; write to bytes
         val rawPdfOut = ByteArrayOutputStream()
         doc.writeTo(rawPdfOut)
         doc.close()
-        logoBitmap?.recycle()
 
         // Embed lossless bill JSON in a valid PDF comment before %%EOF
         val json = BillJsonCodec.encode(bill)
         val b64 = Base64.encodeToString(json.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
         val commentBytes = "\n$EMBED_MARKER$b64\n".toByteArray(StandardCharsets.ISO_8859_1)
 
-        val pdfBytes = rawPdfOut.toByteArray()
-        return injectCommentBeforeEof(pdfBytes, commentBytes)
+        return injectCommentBeforeEof(rawPdfOut.toByteArray(), commentBytes)
     }
 
     private fun injectCommentBeforeEof(pdfBytes: ByteArray, commentBytes: ByteArray): ByteArray {
@@ -169,95 +158,75 @@ object PdfExporter {
         val headerValue: Paint,
         val thBg: Paint,
         val thText: Paint,
-        val headingBg: Paint,
+        val whiteBg: Paint,
         val headingText: Paint,
         val cellText: Paint,
-        val cellTextMono: Paint,
         val cellError: Paint,
-        val totalBg: Paint,
         val totalText: Paint,
-        val border: Paint,
-        val footer: Paint
+        val border: Paint
     )
 
     private fun buildPaints(): Paints {
         val boldSans = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         val regularSans = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        val mono = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-        val monoBold = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
 
         return Paints(
             title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1E1915")
+                color = Color.BLACK
                 textSize = 20f
                 typeface = boldSans
                 textAlign = Paint.Align.CENTER
             },
             headerLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1E1915")
-                textSize = 10.5f
+                color = Color.BLACK
+                textSize = 10f
                 typeface = boldSans
             },
             headerValue = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#2B211B")
-                textSize = 10.5f
+                color = Color.BLACK
+                textSize = 10f
                 typeface = regularSans
             },
             thBg = Paint().apply {
-                color = Color.parseColor("#2C2622")
+                color = Color.parseColor("#333333")
                 style = Paint.Style.FILL
             },
             thText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
+                textSize = 8.6f
+                typeface = boldSans
+                textAlign = Paint.Align.CENTER
+            },
+            whiteBg = Paint().apply {
+                color = Color.WHITE
+                style = Paint.Style.FILL
+            },
+            headingText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
                 textSize = 8.8f
                 typeface = boldSans
                 textAlign = Paint.Align.CENTER
             },
-            headingBg = Paint().apply {
-                color = Color.parseColor("#F1EBE2")
-                style = Paint.Style.FILL
-            },
-            headingText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1E1915")
-                textSize = 9.5f
-                typeface = boldSans
-                textAlign = Paint.Align.CENTER
-            },
             cellText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1E1915")
-                textSize = 8.6f
+                color = Color.BLACK
+                textSize = 8.5f
                 typeface = regularSans
-            },
-            cellTextMono = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1E1915")
-                textSize = 8.4f
-                typeface = mono
             },
             cellError = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#B3261E")
-                textSize = 8.2f
+                textSize = 8.3f
                 typeface = boldSans
             },
-            totalBg = Paint().apply {
-                color = Color.parseColor("#EBE2D5")
-                style = Paint.Style.FILL
-            },
             totalText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1E1915")
-                textSize = 9.5f
-                typeface = monoBold
-                textAlign = Paint.Align.RIGHT
+                color = Color.BLACK
+                textSize = 9.0f
+                typeface = boldSans
+                textAlign = Paint.Align.CENTER
             },
             border = Paint().apply {
-                color = Color.parseColor("#4D423A")
-                strokeWidth = 0.65f
+                color = Color.BLACK
+                strokeWidth = 0.6f
                 style = Paint.Style.STROKE
-            },
-            footer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#7A6D62")
-                textSize = 8f
-                typeface = regularSans
-                textAlign = Paint.Align.CENTER
             }
         )
     }
@@ -265,24 +234,11 @@ object PdfExporter {
     private fun drawDocumentHeader(
         canvas: Canvas,
         bill: Bill,
-        logo: Bitmap?,
         paints: Paints
     ): Float {
-        var y = MARGIN_TOP
-        val titleText = "NK WOOD WORK"
-        val titleW = paints.title.measureText(titleText)
-        val logoSize = 30f
-        if (logo != null) {
-            val totalW = logoSize + 10f + titleW
-            val startX = (PAGE_WIDTH - totalW) / 2f
-            canvas.drawBitmap(logo, null, RectF(startX, y, startX + logoSize, y + logoSize), null)
-            paints.title.textAlign = Paint.Align.LEFT
-            canvas.drawText(titleText, startX + logoSize + 10f, y + 22f, paints.title)
-            paints.title.textAlign = Paint.Align.CENTER
-        } else {
-            canvas.drawText(titleText, PAGE_WIDTH / 2f, y + 22f, paints.title)
-        }
-        y += 44f
+        var y = MARGIN_TOP + 18f
+        canvas.drawText("NK WOOD WORK", PAGE_WIDTH / 2f, y, paints.title)
+        y += 28f
 
         val pairs = listOf(
             "Client Name:" to bill.clientName.ifBlank { "-" },
@@ -292,10 +248,10 @@ object PdfExporter {
         for ((label, value) in pairs) {
             canvas.drawText(label, MARGIN_X, y, paints.headerLabel)
             val lw = paints.headerLabel.measureText(label)
-            canvas.drawText(value, MARGIN_X + lw + 6f, y, paints.headerValue)
-            y += 14.5f
+            canvas.drawText(value, MARGIN_X + lw + 4f, y, paints.headerValue)
+            y += 12.5f
         }
-        return y + 8f
+        return y + 1f
     }
 
     private fun drawTableHeader(
@@ -304,10 +260,10 @@ object PdfExporter {
         colX: FloatArray,
         paints: Paints
     ): Float {
-        val h = 21f
+        val h = 20f
         canvas.drawRect(MARGIN_X, y, MARGIN_X + TABLE_WIDTH, y + h, paints.thBg)
         canvas.drawRect(MARGIN_X, y, MARGIN_X + TABLE_WIDTH, y + h, paints.border)
-        val textY = y + h / 2f + 3f
+        val textY = y + h / 2f + 2.9f
         for (i in COL_HEADERS.indices) {
             val cx = (colX[i] + colX[i + 1]) / 2f
             canvas.drawText(COL_HEADERS[i], cx, textY, paints.thText)
@@ -316,10 +272,10 @@ object PdfExporter {
     }
 
     private fun measureRowHeight(cr: ComputedRow, colWidths: FloatArray, paints: Paints): Float {
-        if (cr.row.isHeading) return 20f
-        val lines = wrapText(cr.displayDescription, colWidths[1] - 8f, paints.cellText)
+        if (cr.row.isHeading) return 18.6f
+        val lines = wrapText(cr.displayDescription, colWidths[1] - 10f, paints.cellText)
         val lineCount = maxOf(1, lines.size)
-        return maxOf(18.5f, 8f + lineCount * 11f)
+        return maxOf(18.6f, 7.6f + lineCount * 11f)
     }
 
     private fun drawHeadingRow(
@@ -329,12 +285,12 @@ object PdfExporter {
         heading: String,
         paints: Paints
     ): Float {
-        canvas.drawRect(MARGIN_X, y, MARGIN_X + TABLE_WIDTH, y + h, paints.headingBg)
+        canvas.drawRect(MARGIN_X, y, MARGIN_X + TABLE_WIDTH, y + h, paints.whiteBg)
         canvas.drawRect(MARGIN_X, y, MARGIN_X + TABLE_WIDTH, y + h, paints.border)
         canvas.drawText(
             heading.ifBlank { "Section" },
             MARGIN_X + TABLE_WIDTH / 2f,
-            y + h / 2f + 3.2f,
+            y + h / 2f + 3f,
             paints.headingText
         )
         return y + h
@@ -349,65 +305,61 @@ object PdfExporter {
         colWidths: FloatArray,
         paints: Paints
     ): Float {
-        // Outer cell borders
+        // Pure white cell fill + crisp black gridlines
+        canvas.drawRect(MARGIN_X, y, MARGIN_X + TABLE_WIDTH, y + h, paints.whiteBg)
         for (i in colWidths.indices) {
             canvas.drawRect(colX[i], y, colX[i + 1], y + h, paints.border)
         }
 
-        val midY = y + h / 2f + 3f
+        val midY = y + h / 2f + 2.9f
 
-        // S.No (shown once per item)
+        // 0: S.No (centered, shown once per item)
         cr.displaySNo?.let { sno ->
-            paints.cellTextMono.textAlign = Paint.Align.CENTER
-            canvas.drawText(sno.toString(), (colX[0] + colX[1]) / 2f, midY, paints.cellTextMono)
+            paints.cellText.textAlign = Paint.Align.CENTER
+            canvas.drawText(sno.toString(), (colX[0] + colX[1]) / 2f, midY, paints.cellText)
         }
 
-        // Description (wrapped, shown once per item)
+        // 1: Description (left-aligned, wrapped, shown once per item)
         if (cr.displayDescription.isNotBlank()) {
-            val wrapped = wrapText(cr.displayDescription, colWidths[1] - 8f, paints.cellText)
-            var ly = y + 12f
-            if (wrapped.size == 1) ly = midY
+            val wrapped = wrapText(cr.displayDescription, colWidths[1] - 10f, paints.cellText)
+            var ly = if (wrapped.size == 1) midY else y + 11.5f
             paints.cellText.textAlign = Paint.Align.LEFT
             for (line in wrapped) {
-                canvas.drawText(line, colX[1] + 4f, ly, paints.cellText)
+                canvas.drawText(line, colX[1] + 5f, ly, paints.cellText)
                 ly += 11f
             }
         }
 
-        // Size
-        val sizeDisplay = cr.row.sizeText.ifBlank { "-" }
-        paints.cellTextMono.textAlign = Paint.Align.CENTER
-        val sizePaint = if (cr.isSizeInvalid) paints.cellError else paints.cellTextMono
-        sizePaint.textAlign = Paint.Align.CENTER
-        canvas.drawText(sizeDisplay, (colX[2] + colX[3]) / 2f, midY, sizePaint)
+        // 2: Size (left-aligned, converted to ft'in" x ft'in" for 2D sizes; "1" for count-only Nos)
+        val sizeDisplay = formatSizeForPdf(cr)
+        val sizePaint = if (cr.isSizeInvalid) paints.cellError else paints.cellText
+        sizePaint.textAlign = Paint.Align.LEFT
+        canvas.drawText(sizeDisplay, colX[2] + 5f, midY, sizePaint)
 
-        // Qty
-        paints.cellTextMono.textAlign = Paint.Align.CENTER
+        // 3: Qty (centered, e.g. 1.0, 2.0, 8.0)
+        paints.cellText.textAlign = Paint.Align.CENTER
         canvas.drawText(
-            SizeCalculator.formatDecimal(cr.row.qty, alwaysTwoDecimals = false),
+            SizeCalculator.formatPdfDecimal(cr.row.qty),
             (colX[3] + colX[4]) / 2f,
             midY,
-            paints.cellTextMono
+            paints.cellText
         )
 
-        // Area
-        val areaStr = if (cr.isSizeInvalid) "ERR" else SizeCalculator.formatDecimal(cr.areaRounded, true)
-        paints.cellTextMono.textAlign = Paint.Align.RIGHT
-        canvas.drawText(areaStr, colX[5] - 4f, midY, if (cr.isSizeInvalid) paints.cellError else paints.cellTextMono)
+        // 4: Sft/Rft (centered combined area + unit, e.g. "8.0 Sft", "2.25 Sft", "8.0 Nos")
+        val areaStr = if (cr.isSizeInvalid) "ERR" else "${SizeCalculator.formatPdfDecimal(cr.areaRounded)} ${cr.unit.label}"
+        val areaPaint = if (cr.isSizeInvalid) paints.cellError else paints.cellText
+        areaPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(areaStr, (colX[4] + colX[5]) / 2f, midY, areaPaint)
 
-        // Unit
-        paints.cellText.textAlign = Paint.Align.CENTER
-        canvas.drawText(cr.unit.label, (colX[5] + colX[6]) / 2f, midY, paints.cellText)
-
-        // Rate
+        // 5: Rate (centered, 2 decimals)
         val rateStr = cr.effectiveRate?.let { SizeCalculator.formatDecimal(it, true) } ?: "-"
-        paints.cellTextMono.textAlign = Paint.Align.RIGHT
-        canvas.drawText(rateStr, colX[7] - 4f, midY, paints.cellTextMono)
+        paints.cellText.textAlign = Paint.Align.CENTER
+        canvas.drawText(rateStr, (colX[5] + colX[6]) / 2f, midY, paints.cellText)
 
-        // Amount
+        // 6: Amount (centered, 2 decimals)
         val amtStr = SizeCalculator.formatDecimal(cr.amount, true)
-        paints.cellTextMono.textAlign = Paint.Align.RIGHT
-        canvas.drawText(amtStr, colX[8] - 4f, midY, paints.cellTextMono)
+        paints.cellText.textAlign = Paint.Align.CENTER
+        canvas.drawText(amtStr, (colX[6] + colX[7]) / 2f, midY, paints.cellText)
 
         return y + h
     }
@@ -420,28 +372,26 @@ object PdfExporter {
         colX: FloatArray,
         paints: Paints
     ) {
-        canvas.drawRect(MARGIN_X, y, MARGIN_X + TABLE_WIDTH, y + h, paints.totalBg)
+        canvas.drawRect(MARGIN_X, y, MARGIN_X + TABLE_WIDTH, y + h, paints.whiteBg)
         canvas.drawRect(MARGIN_X, y, MARGIN_X + TABLE_WIDTH, y + h, paints.border)
-        canvas.drawLine(colX[7], y, colX[7], y + h, paints.border)
 
-        val midY = y + h / 2f + 3.5f
-        paints.totalText.textAlign = Paint.Align.RIGHT
-        canvas.drawText("TOTAL", colX[7] - 8f, midY, paints.totalText)
+        val midY = y + h / 2f + 3f
+        paints.totalText.textAlign = Paint.Align.CENTER
+        canvas.drawText("TOTAL", (colX[5] + colX[6]) / 2f, midY, paints.totalText)
         canvas.drawText(
             SizeCalculator.formatDecimal(computed.totalAmount, true),
-            colX[8] - 4f,
+            (colX[6] + colX[7]) / 2f,
             midY,
             paints.totalText
         )
     }
 
-    private fun drawFooter(canvas: Canvas, pageNumber: Int, paints: Paints) {
-        canvas.drawText(
-            "NK Wood Work  •  Page $pageNumber",
-            PAGE_WIDTH / 2f,
-            PAGE_HEIGHT - 18f,
-            paints.footer
-        )
+    internal fun formatSizeForPdf(cr: ComputedRow): String {
+        if (cr.row.sizeText.isBlank()) {
+            return if (cr.unit == MeasureUnit.NOS) "1" else "-"
+        }
+        val parsed = SizeCalculator.parseAndCalculate(cr.row.sizeText, cr.row.qty, cr.row.unitOverride)
+        return parsed.normalizedFeetInches ?: cr.row.sizeText
     }
 
     private fun wrapText(text: String, maxWidth: Float, paint: Paint): List<String> {

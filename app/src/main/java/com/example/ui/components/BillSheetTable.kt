@@ -85,13 +85,12 @@ private data class SheetColWidths(
     val description: Dp,
     val size: Dp,
     val qty: Dp,
-    val area: Dp,
-    val unit: Dp,
+    val sftRft: Dp,
     val rate: Dp,
     val amount: Dp,
     val actions: Dp
 ) {
-    val total: Dp get() = sNo + description + size + qty + area + unit + rate + amount + actions
+    val total: Dp get() = sNo + description + size + qty + sftRft + rate + amount + actions
 }
 
 @Composable
@@ -129,15 +128,14 @@ fun BillSheetTable(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val baseTotalWidth = 768.dp
+        val baseTotalWidth = 696.dp
         val stretch = if (maxWidth > baseTotalWidth) maxWidth / baseTotalWidth else 1f
         val cols = SheetColWidths(
-            sNo = 46.dp * stretch,
-            description = 190.dp * stretch,
-            size = 118.dp * stretch,
-            qty = 58.dp * stretch,
-            area = 80.dp * stretch,
-            unit = 62.dp * stretch,
+            sNo = 44.dp * stretch,
+            description = 192.dp * stretch,
+            size = 112.dp * stretch,
+            qty = 56.dp * stretch,
+            sftRft = 96.dp * stretch,
             rate = 78.dp * stretch,
             amount = 90.dp * stretch,
             actions = 48.dp
@@ -235,10 +233,9 @@ private fun SheetHeaderRow(
         HeaderCell(stringResource(R.string.col_description), cols.description, style, TextAlign.Left, border)
         HeaderCell(stringResource(R.string.col_size), cols.size, style, TextAlign.Center, border)
         HeaderCell(stringResource(R.string.col_qty), cols.qty, style, TextAlign.Center, border)
-        HeaderCell(stringResource(R.string.col_area), cols.area, style, TextAlign.Right, border)
-        HeaderCell(stringResource(R.string.col_unit), cols.unit, style, TextAlign.Center, border)
-        HeaderCell(stringResource(R.string.col_rate), cols.rate, style, TextAlign.Right, border)
-        HeaderCell(stringResource(R.string.col_amount), cols.amount, style, TextAlign.Right, border)
+        HeaderCell(stringResource(R.string.col_area), cols.sftRft, style, TextAlign.Center, border)
+        HeaderCell(stringResource(R.string.col_rate), cols.rate, style, TextAlign.Center, border)
+        HeaderCell(stringResource(R.string.col_amount), cols.amount, style, TextAlign.Center, border)
         Box(modifier = Modifier.width(cols.actions).fillMaxHeight())
     }
 }
@@ -494,7 +491,7 @@ private fun ItemSheetRow(
             if (isActiveRow && activeCell?.column == SheetColumn.SIZE) {
                 EditableCellField(
                     value = cr.row.sizeText,
-                    placeholder = "12\" x 37\"",
+                    placeholder = "96 x 12",
                     onValueChange = onUpdateSize,
                     textStyle = MonoCellStyle.copy(
                         textAlign = TextAlign.Center,
@@ -518,7 +515,7 @@ private fun ItemSheetRow(
                         )
                     }
                     Text(
-                        text = cr.row.sizeText.ifBlank { "— (Nos)" },
+                        text = cr.row.sizeText.ifBlank { "1 (Nos)" },
                         style = MonoCellStyle,
                         color = when {
                             cr.isSizeInvalid -> MaterialTheme.colorScheme.error
@@ -564,40 +561,26 @@ private fun ItemSheetRow(
             }
         }
 
-        // Area (computed HALF_EVEN)
+        // Combined Sft/Rft column matching PDF (tap to pick Auto / Sft / Rft / Nos)
         Box(
             modifier = Modifier
-                .width(cols.area)
-                .fillMaxHeight()
-                .border(0.5.dp, billColors.gridLine.copy(alpha = 0.6f))
-                .padding(horizontal = 6.dp, vertical = 12.dp),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            Text(
-                text = if (cr.isSizeInvalid) "ERR" else SizeCalculator.formatDecimal(cr.areaRounded, true),
-                style = MonoCellStyle.copy(fontWeight = FontWeight.Medium),
-                color = if (cr.isSizeInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
-            )
-        }
-
-        // Unit (tap to pick Auto / Sft / Rft / Nos)
-        Box(
-            modifier = Modifier
-                .width(cols.unit)
+                .width(cols.sftRft)
                 .fillMaxHeight()
                 .border(0.5.dp, billColors.gridLine.copy(alpha = 0.6f))
                 .clickable { unitMenuExpanded = true }
-                .padding(horizontal = 4.dp, vertical = 12.dp),
+                .padding(horizontal = 6.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = cr.unit.label,
-                style = MaterialTheme.typography.labelMedium.copy(
+                text = if (cr.isSizeInvalid) "ERR" else "${SizeCalculator.formatPdfDecimal(cr.areaRounded)} ${cr.unit.label}",
+                style = MonoCellStyle.copy(
                     fontWeight = if (cr.row.unitOverride != null) FontWeight.Bold else FontWeight.Medium
                 ),
-                color = if (cr.row.unitOverride != null) MaterialTheme.colorScheme.secondary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = when {
+                    cr.isSizeInvalid -> MaterialTheme.colorScheme.error
+                    cr.row.unitOverride != null -> MaterialTheme.colorScheme.secondary
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
                 maxLines = 1
             )
             DropdownMenu(expanded = unitMenuExpanded, onDismissRequest = { unitMenuExpanded = false }) {
@@ -745,7 +728,7 @@ private fun SheetTotalRow(
     ) {
         Box(
             modifier = Modifier
-                .width(cols.sNo + cols.description + cols.size + cols.qty + cols.area + cols.unit + cols.rate)
+                .width(cols.sNo + cols.description + cols.size + cols.qty + cols.sftRft + cols.rate)
                 .fillMaxHeight()
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.CenterEnd

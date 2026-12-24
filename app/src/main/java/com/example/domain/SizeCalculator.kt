@@ -14,8 +14,8 @@ object SizeCalculator {
         RegexOption.IGNORE_CASE
     )
 
-    // Matches feet'inch" or feet' or inch" single measurement
-    private val FEET_INCH_ATOM = """(?:(\d+(?:\.\d+)?)\s*['’′](?:\s*(\d+(?:\.\d+)?)\s*["”″]?)?|(\d+(?:\.\d+)?)\s*["”″])"""
+    // Matches feet'inch" (when ' present), inch", or a bare number (defaults to inches)
+    private val FEET_INCH_ATOM = """(?:(\d+(?:\.\d+)?)\s*['’′](?:\s*(\d+(?:\.\d+)?)\s*["”″]?)?|(\d+(?:\.\d+)?)\s*["”″]?)"""
 
     // Full 2D size: atom x atom (x, X, ×, *)
     private val TWO_D_REGEX = Regex(
@@ -51,6 +51,20 @@ object SizeCalculator {
             scaled.stripTrailingZeros().let {
                 if (it.scale() < 0) it.setScale(0).toPlainString() else it.toPlainString()
             }
+        }
+    }
+
+    /**
+     * Formats a rounded number like the NK Wood Work reference PDF:
+     * keeps at least 1 decimal place (8.0, 37.5, 53.0) and at most 2 (2.25, 44.44).
+     */
+    fun formatPdfDecimal(value: BigDecimal): String {
+        val scaled = roundHalfEven2(value)
+        val stripped = scaled.stripTrailingZeros()
+        return if (stripped.scale() < 1) {
+            stripped.setScale(1, RoundingMode.UNNECESSARY).toPlainString()
+        } else {
+            stripped.toPlainString()
         }
     }
 
@@ -159,12 +173,8 @@ object SizeCalculator {
             )
         }
 
-        // Unreadable size (including missing quotes like "92\" x 30" or "159 x 6\"")
-        val hint = if (cleaned.contains('x', ignoreCase = true) || cleaned.contains('×')) {
-            "Missing unit (' or \") or unreadable size: \"$rawSize\""
-        } else {
-            "Unreadable size format: \"$rawSize\". Use 12\" x 37\", 8'0\" x 1'0\", 10', or 36 rft"
-        }
+        // Unreadable size
+        val hint = "Enter size in inches (e.g. 96 x 12), or leave blank for Nos. Could not read: \"$rawSize\""
         return invalid(unitOverride ?: MeasureUnit.SFT, hint)
     }
 

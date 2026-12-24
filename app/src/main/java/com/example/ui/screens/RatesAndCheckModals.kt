@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -329,7 +330,7 @@ fun ImportSourceDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Free on-device OCR reads photos & scanned PDFs. Typed PDFs and Excel files load directly.",
+                    text = "Free AI Vision reads handwritten photos (with offline OCR backup). Typed PDFs and Excel files load directly.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -359,6 +360,7 @@ fun ImportSourceDialog(
 @Composable
 fun ExportFormatDialog(
     onDismiss: () -> Unit,
+    onPreviewPdf: () -> Unit,
     onSharePdf: () -> Unit,
     onSavePdfToDevice: () -> Unit,
     onShareExcel: () -> Unit,
@@ -370,10 +372,19 @@ fun ExportFormatDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatusPill(
-                    label = "Includes logo, merged headings & re-import support",
+                    label = "Clean A4 format, merged headings & re-import support",
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 )
+
+                OutlinedButton(
+                    onClick = { onDismiss(); onPreviewPdf() },
+                    modifier = Modifier.fillMaxWidth().testTag("export_preview_pdf_btn")
+                ) {
+                    Icon(Icons.Outlined.Visibility, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Preview Bill (A4)")
+                }
 
                 Text("PDF Invoice (A4)", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

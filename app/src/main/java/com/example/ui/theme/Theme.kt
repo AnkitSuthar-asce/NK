@@ -1,10 +1,8 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -67,33 +65,6 @@ private val LightColors = lightColorScheme(
     onErrorContainer = OnErrorContainerLight
 )
 
-private val DarkColors = darkColorScheme(
-    primary = DarkWalnutPrimary,
-    onPrimary = DarkOnWalnutPrimary,
-    primaryContainer = DarkWalnutPrimaryContainer,
-    onPrimaryContainer = DarkOnWalnutPrimaryContainer,
-    secondary = DarkTeakSecondary,
-    onSecondary = DarkOnTeakSecondary,
-    secondaryContainer = DarkTeakSecondaryContainer,
-    onSecondaryContainer = DarkOnTeakSecondaryContainer,
-    tertiary = DarkOliveTertiary,
-    onTertiary = DarkOnOliveTertiary,
-    tertiaryContainer = DarkOliveTertiaryContainer,
-    onTertiaryContainer = DarkOnOliveTertiaryContainer,
-    background = DarkSmokedBg,
-    onBackground = DarkSmokedOnBg,
-    surface = DarkSmokedSurface,
-    onSurface = DarkSmokedOnBg,
-    surfaceVariant = DarkSmokedSurfaceVariant,
-    onSurfaceVariant = DarkSmokedOnSurfaceVariant,
-    outline = DarkOutline,
-    outlineVariant = DarkOutlineVariant,
-    error = Color(0xFFF2B8B5),
-    onError = Color(0xFF601410),
-    errorContainer = Color(0xFF8C1D18),
-    onErrorContainer = Color(0xFFF9DEDC)
-)
-
 private val AppShapes = Shapes(
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(12.dp),
@@ -103,39 +74,23 @@ private val AppShapes = Shapes(
 
 @Composable
 fun NKWoodWorkTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColors else LightColors
-    val billColors = if (darkTheme) {
-        BillColors(
-            tableHeaderBg = DarkTableHeaderBg,
-            tableHeaderFg = Color(0xFFF3ECE4),
-            headingRowBg = DarkHeadingSurface,
-            gridLine = DarkTableGridLine,
-            warningAccent = DarkWarningAmber,
-            warningContainer = DarkWarningContainer,
-            onWarningContainer = DarkOnWarningContainer,
-            verifiedAccent = DarkOliveTertiary,
-            verifiedContainer = DarkOliveTertiaryContainer
-        )
-    } else {
-        BillColors(
-            tableHeaderBg = TableHeaderBg,
-            tableHeaderFg = TableHeaderFg,
-            headingRowBg = SandHeadingSurface,
-            gridLine = TableGridLine,
-            warningAccent = WarningAmber,
-            warningContainer = WarningAmberContainer,
-            onWarningContainer = OnWarningAmberContainer,
-            verifiedAccent = OliveTertiary,
-            verifiedContainer = OliveTertiaryContainer
-        )
-    }
+    val billColors = BillColors(
+        tableHeaderBg = TableHeaderBg,
+        tableHeaderFg = TableHeaderFg,
+        headingRowBg = SandHeadingSurface,
+        gridLine = TableGridLine,
+        warningAccent = WarningAmber,
+        warningContainer = WarningAmberContainer,
+        onWarningContainer = OnWarningAmberContainer,
+        verifiedAccent = OliveTertiary,
+        verifiedContainer = OliveTertiaryContainer
+    )
 
     CompositionLocalProvider(LocalBillColors provides billColors) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = LightColors,
             typography = AppTypography,
             shapes = AppShapes,
             content = content

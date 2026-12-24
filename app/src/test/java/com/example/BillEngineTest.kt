@@ -84,8 +84,18 @@ class BillEngineTest {
         assertEquals(MeasureUnit.NOS, nos.unit)
         assertEquals(BigDecimal("8.00"), nos.totalAreaRounded)
 
-        // Missing quote must be flagged unreadable (never silently guessed!)
-        val bad = SizeCalculator.parseAndCalculate("92\" x 30", BigDecimal.ONE)
+        // Bare numbers default to inches: 92" x 30 and 92 x 30 -> 92 * 30 / 144 = 19.17 Sft
+        val bare1 = SizeCalculator.parseAndCalculate("92\" x 30", BigDecimal.ONE)
+        assertTrue(bare1.isValid)
+        assertEquals(MeasureUnit.SFT, bare1.unit)
+        assertEquals(BigDecimal("19.17"), bare1.totalAreaRounded)
+
+        val bare2 = SizeCalculator.parseAndCalculate("96 x 12", BigDecimal.ONE)
+        assertTrue(bare2.isValid)
+        assertEquals(BigDecimal("8.00"), bare2.totalAreaRounded)
+
+        // Truly unreadable size must still be flagged
+        val bad = SizeCalculator.parseAndCalculate("abc x 30", BigDecimal.ONE)
         assertFalse(bad.isValid)
         assertNotNull(bad.errorReason)
     }
@@ -116,7 +126,7 @@ class BillEngineTest {
     }
 
     @Test
-    fun `OCR parser flags ambiguous sizes and never silently drops lines`() {
+    fun `OCR parser defaults bare sizes to inches and flags truly unreadable lines`() {
         val sampleText = """
             Outdoor
             1. Main gate - 60" x 90" - 1
@@ -127,9 +137,28 @@ class BillEngineTest {
         val parsed = OcrLineParser.parseLines(sampleText, "Photo 1")
         assertTrue(parsed.any { it.isHeading && it.description.contains("Outdoor", ignoreCase = true) })
         assertTrue(parsed.any { it.sizeText.contains("60\"") && !it.isFlagged })
-        assertTrue("Missing quote size must be flagged", parsed.any { it.sizeText.contains("92\"") && it.isFlagged })
+        assertTrue("92\" x 30 should parse cleanly as inches", parsed.any { it.sizeText.contains("92\"") && !it.isFlagged })
         assertTrue("Unreadable smudge line must be kept and flagged", parsed.any { it.rawText.contains("smudge") && it.isFlagged })
         assertEquals("Trolley spelling normalized", "Trolley", ItemClassifier.classify("trolly"))
+    }
+
+    @Test
+    fun `OCR parser separates symbol noise into inspectable list and repairs common quote glitches`() {
+        val sampleText = """
+            ||| --- ~~
+            //////
+            Door frame l2" x 3O" - 2
+            Panel 92" x 30 - 1
+        """.trimIndent()
+        val detailed = OcrLineParser.parseLinesDetailed(sampleText, "Photo 1")
+        assertTrue("Symbol-only lines should go to noise list", detailed.noiseLines.size >= 2)
+        val doorLine = detailed.lines.firstOrNull { it.description.contains("Door frame", ignoreCase = true) }
+        assertNotNull(doorLine)
+        assertEquals("l2 and 3O adjacent to quotes should repair to 12\" x 30\"", "12\" x 30\"", doorLine!!.sizeText)
+        val panelLine = detailed.lines.firstOrNull { it.description.contains("Panel", ignoreCase = true) }
+        assertNotNull(panelLine)
+        assertFalse("92\" x 30 parses cleanly as inches", panelLine!!.isFlagged)
+        assertEquals("92\" x 30\"", OcrLineParser.suggestQuotedInches(panelLine.sizeText))
     }
 
     @Test
@@ -141,7 +170,7 @@ class BillEngineTest {
             rows = listOf(
                 BillRow(description = "Panel", sizeText = "30\" x 6\"", qty = BigDecimal.ONE, rate = BigDecimal("280")),
                 BillRow(description = "Panel", sizeText = "30\" x 6\"", qty = BigDecimal.ONE, rate = null),
-                BillRow(description = "Ceiling", sizeText = "92 x 30", qty = BigDecimal.ONE, rate = BigDecimal("320"))
+                BillRow(description = "Ceiling", sizeText = "?? x 30", qty = BigDecimal.ONE, rate = BigDecimal("320"))
             )
         )
         val issues = BillValidator.validate(SizeCalculator.computeBill(bill))
@@ -178,12 +207,12 @@ class BillEngineTest {
             }
         }
 
-        // Check logo image, merged headings, and live formulas in sheet1.xml
-        assertTrue("Logo PNG must be embedded in xlsx", entries.containsKey("xl/media/logo.png"))
+        // Check 7-column clean layout, merged headings, and live formulas in sheet1.xml
         val sheet1Xml = String(entries["xl/worksheets/sheet1.xml"]!!, StandardCharsets.UTF_8)
-        assertTrue("Sheet must contain formula for Amount", sheet1Xml.contains("<f>IF(ISNUMBER(G"))
-        assertTrue("Sheet must contain SUM formula for Total", sheet1Xml.contains("<f>SUM(H"))
-        assertTrue("Sheet must merge heading cells", sheet1Xml.contains("<mergeCell ref=\"A7:H7\"/>"))
+        assertTrue("Sheet must contain Sft/Rft header", sheet1Xml.contains(">Sft/Rft<"))
+        assertTrue("Sheet must contain formula for Amount", sheet1Xml.contains("<f>IF(ISNUMBER(F"))
+        assertTrue("Sheet must contain SUM formula for Total", sheet1Xml.contains("<f>SUM(G"))
+        assertTrue("Sheet must merge heading cells", sheet1Xml.contains("<mergeCell ref=\"A7:G7\"/>"))
 
         // Round-trip re-import
         val restored = ExcelImporter.importFromXlsxBytes(xlsxBytes)

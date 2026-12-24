@@ -1,13 +1,16 @@
 package com.example.ui
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.io.ExcelExporter
 import com.example.data.io.ExcelImporter
 import com.example.data.io.FileShareHelper
+import com.example.data.io.GeminiVisionOcr
 import com.example.data.io.OcrEngine
+import com.example.data.io.OcrEnhanceMode
 import com.example.data.io.PdfExporter
 import com.example.data.io.PdfImportResult
 import com.example.data.io.PdfImporter
@@ -24,8 +27,10 @@ import com.example.domain.MeasureUnit
 import com.example.domain.OcrCandidateLine
 import com.example.domain.RateGroup
 import com.example.domain.SizeCalculator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,8 +59,13 @@ data class ActiveCell(
 data class OcrReviewState(
     val isLoading: Boolean = false,
     val progressLabel: String = "",
+    val usingAiVision: Boolean = true,
+    val enhanceMode: OcrEnhanceMode = OcrEnhanceMode.NOTEBOOK_CLEAN,
     val photoUris: List<Uri> = emptyList(),
+    val enhancedPreviews: List<Bitmap> = emptyList(),
     val lines: List<OcrCandidateLine> = emptyList(),
+    val filteredNoiseLines: List<String> = emptyList(),
+    val errorMessage: String? = null,
     val sourceDescription: String = "",
     val headerHintClient: String = "",
     val headerHintDate: String = "",
@@ -114,6 +124,7 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
     private var autoSaveJob: Job? = null
+    private var ocrJob: Job? = null
 
     private fun createEmptyBill(): Bill {
         val today = SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(Date())
@@ -310,7 +321,21 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addSubSizeRow(parentRowId: String) {
-        val sub = BillRow(description = "", sizeText = "", qty = BigDecimal.ONE, isSubSize = true)
+        val rows = _activeBill.value.rows
+        val parentIdx = rows.indexOfFirst { it.id == parentRowId }
+        val parentDesc = if (parentIdx >= 0) {
+            var found = ""
+            for (i in parentIdx downTo 0) {
+                val r = rows[i]
+                if (r.isHeading) break
+                if (r.description.isNotBlank()) {
+                    found = r.description
+                    break
+                }
+            }
+            found
+        } else ""
+        val sub = BillRow(description = parentDesc, sizeText = "", qty = BigDecimal.ONE, isSubSize = false)
         insertRow(sub, parentRowId)
         _activeCell.value = ActiveCell(sub.id, SheetColumn.SIZE)
     }
@@ -399,35 +424,154 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- OCR / Photos / PDF / Excel Import ---
 
-    fun processPhotosWithOcr(uris: List<Uri>, onOpenReview: () -> Unit) {
+    fun processPhotosWithOcr(
+        uris: List<Uri>,
+        mode: OcrEnhanceMode = OcrEnhanceMode.NOTEBOOK_CLEAN,
+        useAiVision: Boolean = true,
+        onOpenReview: (() -> Unit)? = null
+    ) {
         if (uris.isEmpty()) return
+        if (useAiVision) {
+            scanPhotosWithAiVision(uris, onOpenReview = onOpenReview)
+            return
+        }
+        ocrJob?.cancel()
         _ocrReviewState.value = OcrReviewState(
             isLoading = true,
-            progressLabel = "Reading ${uris.size} photo(s) offline…",
+            usingAiVision = false,
+            progressLabel = "Cleaning & reading ${uris.size} photo(s) offline…",
+            enhanceMode = mode,
             photoUris = uris,
-            sourceDescription = "Handwritten / Photo OCR (on-device ML Kit)"
+            errorMessage = null,
+            sourceDescription = "Offline OCR • ${mode.label}"
         )
-        onOpenReview()
-        viewModelScope.launch {
+        onOpenReview?.invoke()
+        ocrJob = viewModelScope.launch {
             try {
-                val lines = withContext(Dispatchers.Default) {
-                    OcrEngine.recognizeImages(getApplication(), uris) { cur, total ->
-                        _ocrReviewState.update { it?.copy(progressLabel = "Scanning photo $cur of $total…") }
+                val result = withContext(Dispatchers.Default) {
+                    OcrEngine.recognizeImages(getApplication(), uris, mode) { cur, total ->
+                        _ocrReviewState.update {
+                            it?.copy(progressLabel = "Cleaning & scanning photo $cur of $total…")
+                        }
                     }
                 }
                 _ocrReviewState.update {
                     it?.copy(
                         isLoading = false,
                         progressLabel = "",
-                        lines = lines
+                        enhancedPreviews = result.enhancedPreviews,
+                        lines = result.lines,
+                        filteredNoiseLines = result.filteredNoiseLines,
+                        errorMessage = null
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                android.util.Log.e("BillViewModel", "Offline OCR failed", e)
                 _ocrReviewState.update {
-                    it?.copy(isLoading = false, progressLabel = "")
+                    it?.copy(
+                        isLoading = false,
+                        progressLabel = "",
+                        errorMessage = "Offline OCR failed: ${e.localizedMessage ?: "Unable to read image"}"
+                    )
                 }
-                showMessage("OCR failed: ${e.message ?: "Unable to read image"}")
             }
+        }
+    }
+
+    private fun scanPhotosWithAiVision(
+        uris: List<Uri>,
+        onOpenReview: (() -> Unit)? = null
+    ) {
+        ocrJob?.cancel()
+        _ocrReviewState.value = OcrReviewState(
+            isLoading = true,
+            usingAiVision = true,
+            progressLabel = "Reading handwriting with AI Vision (1/${uris.size})…",
+            photoUris = uris,
+            errorMessage = null,
+            sourceDescription = "AI Vision Handwriting OCR"
+        )
+        onOpenReview?.invoke()
+        ocrJob = viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    GeminiVisionOcr.readPhotos(getApplication(), uris) { cur, total ->
+                        _ocrReviewState.update {
+                            it?.copy(progressLabel = "Reading handwriting page $cur of $total with AI Vision…")
+                        }
+                    }
+                }
+                val partialError = if (result.failedPages.isNotEmpty()) {
+                    "Some pages could not be read: ${result.failedPages.joinToString("; ")}. You can retry or switch to Offline OCR."
+                } else {
+                    null
+                }
+                _ocrReviewState.update {
+                    it?.copy(
+                        isLoading = false,
+                        progressLabel = "",
+                        lines = result.lines,
+                        filteredNoiseLines = emptyList(),
+                        errorMessage = partialError,
+                        headerHintClient = result.clientHint,
+                        headerHintDate = result.dateHint,
+                        headerHintLocation = result.locationHint,
+                        sourceDescription = "AI Vision (${result.modelUsed.ifBlank { "Gemini" }})"
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                android.util.Log.e("BillViewModel", "AI Vision timed out: ${GeminiVisionOcr.formatCauseChain(e)}", e)
+                _ocrReviewState.update {
+                    it?.copy(
+                        isLoading = false,
+                        progressLabel = "",
+                        errorMessage = "AI Vision timed out. Check your internet connection and tap Retry, or switch to Offline OCR."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val chain = GeminiVisionOcr.formatCauseChain(e)
+                android.util.Log.e("BillViewModel", "AI Vision OCR failed [$chain]", e)
+                _ocrReviewState.update {
+                    it?.copy(
+                        isLoading = false,
+                        progressLabel = "",
+                        errorMessage = "AI Vision error: ${GeminiVisionOcr.describeAiError(e)}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun rescanWithAiVision() {
+        val uris = _ocrReviewState.value?.photoUris.orEmpty()
+        if (uris.isEmpty()) return
+        scanPhotosWithAiVision(uris, onOpenReview = null)
+    }
+
+    fun rescanOcrWithMode(mode: OcrEnhanceMode) {
+        val uris = _ocrReviewState.value?.photoUris.orEmpty()
+        if (uris.isEmpty()) return
+        processPhotosWithOcr(uris, mode = mode, useAiVision = false, onOpenReview = null)
+    }
+
+    fun restoreNoiseLine(rawLine: String) {
+        _ocrReviewState.update { state ->
+            if (state == null) return@update null
+            state.copy(
+                filteredNoiseLines = state.filteredNoiseLines.filterNot { it == rawLine },
+                lines = state.lines + OcrCandidateLine(
+                    description = rawLine,
+                    qtyText = "1",
+                    rawText = rawLine,
+                    isFlagged = true,
+                    flagReason = "Restored from filtered noise — please edit",
+                    sourcePageLabel = "Restored"
+                )
+            )
         }
     }
 
@@ -498,25 +642,48 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addManualOcrCandidate() {
         _ocrReviewState.update { state ->
-            state?.copy(lines = state.lines + OcrCandidateLine(description = "", qtyText = "1", isFlagged = false))
+            val lastDesc = state?.lines?.lastOrNull { !it.isHeading && it.description.isNotBlank() }?.description.orEmpty()
+            state?.copy(lines = state.lines + OcrCandidateLine(description = lastDesc, qtyText = "1", isFlagged = false))
+        }
+    }
+
+    fun addManualOcrHeading() {
+        _ocrReviewState.update { state ->
+            state?.copy(lines = state.lines + OcrCandidateLine(isHeading = true, description = "New Room", qtyText = "1", isFlagged = false))
         }
     }
 
     fun dismissOcrReview() {
+        ocrJob?.cancel()
+        ocrJob = null
         _ocrReviewState.value = null
     }
 
     fun commitOcrReviewLines(replaceExisting: Boolean) {
         val state = _ocrReviewState.value ?: return
+        var lastDesc = ""
         val newRows = state.lines
             .filter { it.included }
             .map { c ->
                 val qty = c.qtyText.trim().toBigDecimalOrNull() ?: BigDecimal.ONE
                 val rate = c.rateText.trim().toBigDecimalOrNull()
+                val rawDesc = c.description.trim()
+                val finalDesc = when {
+                    c.isHeading -> {
+                        lastDesc = ""
+                        rawDesc.ifBlank { "Room" }
+                    }
+                    rawDesc.isNotBlank() -> {
+                        lastDesc = rawDesc
+                        rawDesc
+                    }
+                    lastDesc.isNotBlank() -> lastDesc
+                    else -> ""
+                }
                 BillRow(
                     isHeading = c.isHeading,
-                    isSubSize = c.isSubSize,
-                    description = c.description.trim(),
+                    isSubSize = false,
+                    description = finalDesc,
                     sizeText = if (c.isHeading) "" else c.sizeText.trim(),
                     qty = qty,
                     unitOverride = if (c.isHeading) null else c.unit,

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Description
@@ -35,11 +36,19 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,10 +56,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.components.NkLogoBadge
 import com.example.ui.components.StatusPill
@@ -59,6 +71,10 @@ import com.example.ui.theme.LocalBillColors
 @Composable
 fun HomeScreen(
     savedBillCount: Int,
+    userDisplayName: String? = null,
+    userEmail: String? = null,
+    userPhotoUrl: String? = null,
+    onSignOut: () -> Unit = {},
     onCreateNewBill: () -> Unit,
     onOpenBills: () -> Unit,
     onTakePhotoImport: () -> Unit,
@@ -66,6 +82,7 @@ fun HomeScreen(
     onImportPdf: () -> Unit,
     onImportExcel: () -> Unit
 ) {
+    var showAccountMenu by remember { mutableStateOf(false) }
     val billColors = LocalBillColors.current
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
@@ -115,7 +132,7 @@ fun HomeScreen(
                 ) {
                     Spacer(Modifier.height(if (isWide) 24.dp else 8.dp))
 
-                    // Brand Identity Header
+                    // Brand Identity Header + Account Menu
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -123,14 +140,17 @@ fun HomeScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            NkLogoBadge(size = 58.dp, cornerRadius = 15.dp)
+                            NkLogoBadge(size = 54.dp, cornerRadius = 14.dp)
                             Column {
                                 Text(
                                     text = stringResource(R.string.brand_title),
                                     style = MaterialTheme.typography.headlineMedium,
-                                    color = MaterialTheme.colorScheme.onBackground
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = stringResource(R.string.brand_subtitle),
@@ -141,17 +161,86 @@ fun HomeScreen(
                             }
                         }
 
-                        StatusPill(
-                            label = stringResource(R.string.home_free_badge),
-                            containerColor = billColors.verifiedContainer,
-                            contentColor = billColors.verifiedAccent,
-                            icon = Icons.Outlined.OfflinePin
-                        )
+                        if (!userEmail.isNullOrBlank() || !userDisplayName.isNullOrBlank()) {
+                            Box {
+                                val initial = (userDisplayName?.firstOrNull() ?: userEmail?.firstOrNull() ?: 'U').uppercaseChar()
+                                IconButton(
+                                    onClick = { showAccountMenu = true },
+                                    modifier = Modifier.testTag("home_account_menu_btn")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                            .border(1.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (!userPhotoUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = userPhotoUrl,
+                                                contentDescription = stringResource(R.string.cd_account_menu),
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Text(
+                                                text = initial.toString(),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                DropdownMenu(
+                                    expanded = showAccountMenu,
+                                    onDismissRequest = { showAccountMenu = false }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = userDisplayName?.takeIf { it.isNotBlank() }
+                                                ?: stringResource(R.string.account_signed_in_as),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (!userEmail.isNullOrBlank()) {
+                                            Text(
+                                                text = userEmail,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider(color = billColors.gridLine)
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.action_sign_out)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Outlined.Logout,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        onClick = {
+                                            showAccountMenu = false
+                                            onSignOut()
+                                        },
+                                        modifier = Modifier.testTag("home_sign_out_btn")
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    // Concise tagline
+                    // Short clear guide for new users
                     Text(
-                        text = "Turn handwritten measurements, PDFs, or Excel sheets into clean, itemized woodwork bills.",
+                        text = "Make woodwork bills in seconds. All sizes are in inches (e.g. 96 x 12).",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.widthIn(max = 520.dp)
@@ -256,7 +345,7 @@ fun HomeScreen(
                                 .background(secondary)
                         )
                         Text(
-                            text = "Bills auto-save on this device. Free on-device OCR reads photos and scanned pages without API keys.",
+                            text = "Auto-saved on this device • Free AI Vision with offline backup.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -202,6 +202,7 @@ object ExcelImporter {
         var colQty = "D"
         var colUnit = "F"
         var colRate = "G"
+        var hasCombinedAreaUnitCol = false
 
         for ((idx, map) in rows.withIndex()) {
             val vals = map.values.map { it.lowercase() }
@@ -226,9 +227,14 @@ object ExcelImporter {
                         l.contains("description") -> colDesc = col
                         l.contains("size") -> colSize = col
                         l.contains("qty") -> colQty = col
+                        l.contains("sft/rft") -> hasCombinedAreaUnitCol = true
                         l.contains("unit") -> colUnit = col
                         l.contains("rate") -> colRate = col
                     }
+                }
+                if (hasCombinedAreaUnitCol && map.values.none { it.equals("unit", ignoreCase = true) }) {
+                    colUnit = ""
+                    if (colRate == "G" && map["F"]?.contains("rate", ignoreCase = true) == true) colRate = "F"
                 }
                 break
             }

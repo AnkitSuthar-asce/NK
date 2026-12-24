@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -21,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,10 +37,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.credentials.CredentialManager
 import com.example.data.io.FileShareHelper
 import com.example.ui.BillViewModel
 import com.example.ui.ExportResult
+import com.example.ui.auth.authStateFlow
+import com.example.ui.auth.signOut
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BillEditorScreen
+import com.example.ui.screens.BillPreviewScreen
 import com.example.ui.screens.CheckBeforeSaveDialog
 import com.example.ui.screens.ExportFormatDialog
 import com.example.ui.screens.HomeScreen
@@ -47,27 +54,75 @@ import com.example.ui.screens.OcrReviewScreen
 import com.example.ui.screens.OpenBillsScreen
 import com.example.ui.screens.RatesByTypeSheet
 import com.example.ui.theme.NKWoodWorkTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_OPEN_BILLS = "open_bills"
 private const val ROUTE_EDITOR = "editor"
 private const val ROUTE_OCR_REVIEW = "ocr_review"
+private const val ROUTE_PREVIEW = "preview"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Configure Firebase App Check with launch intent before UI, ViewModels, or Firebase calls
+        configureAppCheck(this, intent)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         setContent {
             NKWoodWorkTheme {
-                NKWoodWorkApp()
+                AppRoot()
             }
         }
     }
 }
 
 @Composable
-private fun NKWoodWorkApp(vm: BillViewModel = viewModel()) {
+private fun AppRoot() {
+    val auth = remember { Firebase.auth }
+    val currentUser by remember(auth) { auth.authStateFlow() }
+        .collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(onAuthSuccess = { /* AuthStateListener transitions automatically */ })
+    } else {
+        key(user.uid) {
+            val vm: BillViewModel = viewModel(key = user.uid)
+            NKWoodWorkApp(
+                vm = vm,
+                userDisplayName = user.displayName,
+                userEmail = user.email,
+                userPhotoUrl = user.photoUrl?.toString(),
+                onSignOut = {
+                    signOut(credentialManager = credentialManager, scope = scope)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun NKWoodWorkApp(
+    vm: BillViewModel,
+    userDisplayName: String?,
+    userEmail: String?,
+    userPhotoUrl: String?,
+    onSignOut: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val navController = rememberNavController()
@@ -109,6 +164,12 @@ private fun NKWoodWorkApp(vm: BillViewModel = viewModel()) {
 
     fun navigateToOcrReview() {
         navController.navigate(ROUTE_OCR_REVIEW) {
+            launchSingleTop = true
+        }
+    }
+
+    fun navigateToPreview() {
+        navController.navigate(ROUTE_PREVIEW) {
             launchSingleTop = true
         }
     }
@@ -241,6 +302,10 @@ private fun NKWoodWorkApp(vm: BillViewModel = viewModel()) {
             composable(ROUTE_HOME) {
                 HomeScreen(
                     savedBillCount = savedBills.size,
+                    userDisplayName = userDisplayName,
+                    userEmail = userEmail,
+                    userPhotoUrl = userPhotoUrl,
+                    onSignOut = onSignOut,
                     onCreateNewBill = {
                         vm.startNewBill(withStarterRow = true)
                         navigateToEditor()
@@ -316,6 +381,7 @@ private fun NKWoodWorkApp(vm: BillViewModel = viewModel()) {
                     onConvertToFeetInches = vm::convertAllSizesToFeetInches,
                     onOpenRates = { showRatesSheet = true },
                     onOpenImport = { showImportDialog = true },
+                    onOpenPreview = ::navigateToPreview,
                     onOpenExport = { showExportDialog = true },
                     onRunCheckBeforeSaving = vm::runCheckBeforeSaving,
                     onShowMessage = vm::showMessage
@@ -333,9 +399,13 @@ private fun NKWoodWorkApp(vm: BillViewModel = viewModel()) {
                             vm.dismissOcrReview()
                             navController.popBackStack()
                         },
+                        onRescanAiVision = vm::rescanWithAiVision,
+                        onRescanMode = vm::rescanOcrWithMode,
+                        onRestoreNoiseLine = vm::restoreNoiseLine,
                         onUpdateLine = vm::updateOcrCandidate,
                         onRemoveLine = vm::removeOcrCandidate,
                         onAddManualLine = vm::addManualOcrCandidate,
+                        onAddManualHeading = vm::addManualOcrHeading,
                         onCommitToBill = { replace ->
                             vm.commitOcrReviewLines(replaceExisting = replace)
                             navController.popBackStack(ROUTE_OCR_REVIEW, inclusive = true)
@@ -343,6 +413,44 @@ private fun NKWoodWorkApp(vm: BillViewModel = viewModel()) {
                         }
                     )
                 }
+            }
+
+            composable(ROUTE_PREVIEW) {
+                BillPreviewScreen(
+                    bill = computedBill.bill,
+                    onBack = { navController.popBackStack() },
+                    onSavePdf = {
+                        scope.launch {
+                            when (val res = vm.buildPdfExport()) {
+                                is ExportResult.Ready -> {
+                                    pendingSaveBytes = res.bytes
+                                    savePdfDocLauncher.launch(res.file.name)
+                                }
+                                is ExportResult.Error -> vm.showMessage(res.message)
+                            }
+                        }
+                    },
+                    onSharePdf = {
+                        scope.launch {
+                            when (val res = vm.buildPdfExport()) {
+                                is ExportResult.Ready -> FileShareHelper.shareFile(
+                                    context, res.file, res.mimeType, "Share NK Wood Work PDF"
+                                )
+                                is ExportResult.Error -> vm.showMessage(res.message)
+                            }
+                        }
+                    },
+                    onExportExcel = {
+                        scope.launch {
+                            when (val res = vm.buildExcelExport()) {
+                                is ExportResult.Ready -> FileShareHelper.shareFile(
+                                    context, res.file, res.mimeType, "Share NK Wood Work Excel"
+                                )
+                                is ExportResult.Error -> vm.showMessage(res.message)
+                            }
+                        }
+                    }
+                )
             }
         }
 
@@ -368,6 +476,7 @@ private fun NKWoodWorkApp(vm: BillViewModel = viewModel()) {
         if (showExportDialog) {
             ExportFormatDialog(
                 onDismiss = { showExportDialog = false },
+                onPreviewPdf = ::navigateToPreview,
                 onSharePdf = {
                     scope.launch {
                         when (val res = vm.buildPdfExport()) {

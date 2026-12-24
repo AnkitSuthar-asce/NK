@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.PriceChange
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -107,6 +108,7 @@ fun BillEditorScreen(
     onConvertToFeetInches: () -> Unit,
     onOpenRates: () -> Unit,
     onOpenImport: () -> Unit,
+    onOpenPreview: () -> Unit,
     onOpenExport: () -> Unit,
     onRunCheckBeforeSaving: () -> Unit,
     onShowMessage: (String) -> Unit
@@ -175,44 +177,30 @@ fun BillEditorScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = onOpenImport,
-                        modifier = Modifier.testTag("editor_import_btn")
+                    TextButton(
+                        onClick = onOpenPreview,
+                        modifier = Modifier.testTag("editor_preview_btn")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.UploadFile,
-                            contentDescription = stringResource(R.string.action_import)
+                            imageVector = Icons.Outlined.Visibility,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Preview")
                     }
-                    IconButton(
-                        onClick = onOpenRates,
-                        modifier = Modifier.testTag("editor_rates_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PriceChange,
-                            contentDescription = stringResource(R.string.action_rates)
-                        )
-                    }
-                    IconButton(
-                        onClick = onRunCheckBeforeSaving,
-                        modifier = Modifier.testTag("editor_check_save_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FactCheck,
-                            contentDescription = stringResource(R.string.action_check_save),
-                            tint = if (computed.flaggedCount > 0 || computed.missingRateCount > 0)
-                                billColors.warningAccent else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    IconButton(
+                    Button(
                         onClick = onOpenExport,
-                        modifier = Modifier.testTag("editor_export_btn")
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(end = 8.dp).testTag("editor_export_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Download,
-                            contentDescription = stringResource(R.string.action_export),
-                            tint = MaterialTheme.colorScheme.secondary
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
                         )
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.action_export))
                     }
                 }
             )
@@ -230,7 +218,7 @@ fun BillEditorScreen(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    // Quick add bar (horizontally scrollable on narrow phones)
+                    // Simple labeled toolbar for new & experienced users
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -247,6 +235,57 @@ fun BillEditorScreen(
                         )
                         AssistChip(
                             onClick = {
+                                newHeadingText = ""
+                                showAddHeadingDialog = true
+                            },
+                            label = { Text(stringResource(R.string.action_add_heading)) },
+                            leadingIcon = { Icon(Icons.Outlined.Title, null, Modifier.size(16.dp)) },
+                            modifier = Modifier.testTag("sheet_add_heading_btn")
+                        )
+                        AssistChip(
+                            onClick = onOpenRates,
+                            label = {
+                                Text(
+                                    if (computed.missingRateCount > 0) "Set Rates (${computed.missingRateCount})"
+                                    else stringResource(R.string.action_rates)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.PriceChange,
+                                    null,
+                                    Modifier.size(16.dp),
+                                    tint = if (computed.missingRateCount > 0) billColors.warningAccent else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            modifier = Modifier.testTag("editor_rates_btn")
+                        )
+                        AssistChip(
+                            onClick = onRunCheckBeforeSaving,
+                            label = {
+                                Text(
+                                    if (computed.flaggedCount > 0) "Check (${computed.flaggedCount})"
+                                    else stringResource(R.string.action_check_save)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.FactCheck,
+                                    null,
+                                    Modifier.size(16.dp),
+                                    tint = if (computed.flaggedCount > 0) billColors.warningAccent else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            modifier = Modifier.testTag("editor_check_save_btn")
+                        )
+                        AssistChip(
+                            onClick = onOpenImport,
+                            label = { Text(stringResource(R.string.action_import)) },
+                            leadingIcon = { Icon(Icons.Outlined.UploadFile, null, Modifier.size(16.dp)) },
+                            modifier = Modifier.testTag("editor_import_btn")
+                        )
+                        AssistChip(
+                            onClick = {
                                 val targetId = activeCell?.rowId
                                     ?: computed.rows.lastOrNull { !it.row.isHeading }?.row?.id
                                 if (targetId != null) {
@@ -258,21 +297,6 @@ fun BillEditorScreen(
                             label = { Text(stringResource(R.string.action_add_size)) },
                             leadingIcon = { Icon(Icons.Outlined.Add, null, Modifier.size(16.dp)) },
                             modifier = Modifier.testTag("sheet_add_subsize_btn")
-                        )
-                        AssistChip(
-                            onClick = {
-                                newHeadingText = ""
-                                showAddHeadingDialog = true
-                            },
-                            label = { Text(stringResource(R.string.action_add_heading)) },
-                            leadingIcon = { Icon(Icons.Outlined.Title, null, Modifier.size(16.dp)) },
-                            modifier = Modifier.testTag("sheet_add_heading_btn")
-                        )
-                        AssistChip(
-                            onClick = onConvertToFeetInches,
-                            label = { Text("ft'in\"") },
-                            leadingIcon = { Icon(Icons.Outlined.Straighten, null, Modifier.size(16.dp)) },
-                            modifier = Modifier.testTag("sheet_convert_ftin_btn")
                         )
                     }
 
@@ -368,10 +392,17 @@ fun BillEditorScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
+                            val headerSummary = listOf(
+                                computed.bill.clientName.trim(),
+                                computed.bill.date.trim(),
+                                computed.bill.location.trim()
+                            ).filter { it.isNotEmpty() }.joinToString(" • ")
                             Text(
-                                text = "Bill Header",
+                                text = if (!headerExpanded && headerSummary.isNotEmpty()) headerSummary else "Client Details",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (computed.flaggedCount > 0) {
                                 StatusPill(
@@ -389,7 +420,7 @@ fun BillEditorScreen(
                                 )
                             } else if (computed.itemCount > 0) {
                                 StatusPill(
-                                    label = "Clean",
+                                    label = "Ready",
                                     containerColor = billColors.verifiedContainer,
                                     contentColor = billColors.verifiedAccent,
                                     icon = Icons.Outlined.CheckCircle
@@ -471,6 +502,28 @@ fun BillEditorScreen(
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    // Clear 1-line guide so new users never get confused about units
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Straighten,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "All sizes are in inches (e.g. 96 x 12) • Leave blank for Nos",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 }
             }
 
