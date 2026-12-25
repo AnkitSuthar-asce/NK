@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="NK Wood Work Bill Maker — Create woodwork bills, scan handwritten notes, calculate inches to Sft/Rft/Nos, and export PDF or Excel directly in your browser." />
+  <meta name="theme-color" content="#2B211B" />
+  <title>NK Wood Work — Bill Maker</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Zero-build CDN libraries (no server, no Firebase token errors) -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" defer></script>
+  <script src="core.js" defer></script>
+  <script src="io.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="app"></div>
+
+  <!-- Hidden file inputs -->
+  <input id="file-camera" type="file" accept="image/*" capture="environment" hidden />
+  <input id="file-photos" type="file" accept="image/*" multiple hidden />
+  <input id="file-pdf" type="file" accept="application/pdf,.pdf" hidden />
+  <input id="file-excel" type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" hidden />
+
+  <!-- Modal host -->
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+
+  <!-- Toast / snackbar -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>
