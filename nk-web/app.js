@@ -995,11 +995,19 @@
       </div>
       <div class="modal-body">
         <p style="margin:0;font-size:13.5px;color:var(--on-surface-variant);line-height:1.45;">
-          The website works for everyone using <strong>Free Offline OCR (Tesseract)</strong> with zero keys and zero token errors.
-          If you want ultra-accurate handwriting reading, paste your own free Gemini API key below. It stays strictly in <strong>this browser</strong> and is never uploaded to GitHub.
+          Google does not let websites read a user's personal Gemini API key automatically from Google Sign-In. Each user just grabs their own free key once — it stays strictly in <strong>this browser</strong> and is never uploaded to GitHub.
         </p>
+        <div style="background:var(--surface-variant);border-radius:10px;padding:12px;font-size:13px;line-height:1.55;">
+          <strong>Quick 1-time setup:</strong><br/>
+          1. Tap the button below and sign in with your Google account.<br/>
+          2. Tap <strong>Create API key</strong> and copy it.<br/>
+          3. Paste it below — done! (Or skip and use Free Offline OCR.)
+        </div>
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="btn" style="text-decoration:none;width:100%;">
+          🔑 Get Free Gemini Key (Google Sign-In)
+        </a>
         <div class="field">
-          <label for="m-gemini-key">Gemini API Key (optional)</label>
+          <label for="m-gemini-key">Paste Your Gemini API Key</label>
           <input id="m-gemini-key" type="password" value="${esc(existing)}" placeholder="AIza..." />
         </div>
       </div>
