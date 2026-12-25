@@ -11,8 +11,5 @@ Ready-to-host static website for **NK Wood Work Bill Maker**. Zero build step, z
 - **Export & Import:** Matches the **NK Wood Work** PDF layout (`jsPDF`), exports real formula-powered `.xlsx` spreadsheets (`SheetJS`), and imports `.xlsx` / `.csv` / `.pdf`.
 - **Local Auto-Save:** All bills are saved automatically in each user's browser `localStorage`.
 
-## Publish on GitHub Pages (`nk-web` repo)
-1. Upload/push the contents of this `nk-web/` folder (`index.html`, `styles.css`, `core.js`, `io.js`, `app.js`, `README.md`) to the root of your **`nk-web`** GitHub repository.
-2. In GitHub, open **Settings → Pages**.
-3. Under **Build and deployment**, select **Deploy from a branch**, pick **`main`** and **`/ (root)`**, and click **Save**.
-4. Share your live link (`https://<your-username>.github.io/nk-web/`) — anyone can open and use it directly on phone or desktop with no token errors.
+## Publish on GitHub Pages
+The `NK` repository automatically publishes this folder with GitHub Actions whenever files under `nk-web/` change on `main`. The public site is available at [https://ankitsuthar-asce.github.io/NK/](https://ankitsuthar-asce.github.io/NK/). You can also start a deployment manually from **Actions → Deploy NK Web → Run workflow**.
